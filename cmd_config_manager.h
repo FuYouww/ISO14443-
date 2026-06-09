@@ -48,7 +48,11 @@ public:
     void resetFuncToDefault(CmdFunction func); // 单个功能重置为默认值
     bool saveConfig();               // 保存配置到本地文件
     bool loadConfig();               // 从本地文件加载配置
+    // 获取配置文件路径（解决编译错误）
+    QString configFilePath() const { return m_configFilePath; }
 
+    // 批量设置，用于事务性更新
+    bool setCmdCodeBatch(const QHash<CmdFunction, quint8> &changes);
 private:
     explicit CmdConfigManager(QObject *parent = nullptr);
     ~CmdConfigManager() override = default;

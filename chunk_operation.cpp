@@ -75,7 +75,14 @@ bool chunk_operation::readCardUID()
     cmd.append(static_cast<char>(cmdMgr->getCmdCode(CmdFunction::ReadCardUID)));
     cmd.append(static_cast<char>(0x26));   // Mode
     cmd.append(static_cast<char>(0x00));   // Mode
+    // ✅ 获取实际配置的命令字
+    quint8 cmdCode = cmdMgr->getCmdCode(CmdFunction::ReadCardUID);
 
+    // ✅ 新增：显示当前配置
+    emit logOutput(QString("【配置检查】读取卡UID当前命令字: 0x%1 (默认值: 0x%2)")
+                       .arg(cmdCode, 2, 16, QChar('0'))
+                       .arg(cmdMgr->getCmdItem(CmdFunction::ReadCardUID).defaultCmdCode, 2, 16, QChar('0')),
+                   "INFO");
     QByteArray payload = sendChunkCmd(cmd, 2000);
     if (payload.size() >= 4) {
         // 假设payload最后4字节是UID（需要反转）

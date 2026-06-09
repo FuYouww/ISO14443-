@@ -9,7 +9,8 @@
 #include "file_operation.h"
 #include <QStandardItemModel>
 #include <QStandardItem>
-
+#include <QHash>
+#include "iso14443_adapter.h"
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -57,9 +58,13 @@ private slots:
     void onApplyWorkModeClicked();
     // 自定义命令配置集相关槽函数
     void onApplyCmdConfig();       // 生效配置
+    void onSaveCmdConfig();       // 生效配置
     void onResetCmdConfig();       // 重置为默认值
     void onCmdTableItemChanged(QTableWidgetItem *item); // 表格单元格编辑校验
     bool sendHardwareCmd(quint8 cmd, const QByteArray &extraData);
+    // 从表格收集有效配置，返回 <行号, 命令字> 和 错误列表
+    QHash<int, quint8> collectValidCmdCodes(QStringList *errors = nullptr);
+    void refreshCmdTable();  // 刷新表格显示
 private:
     Ui::MainWindow *ui;
     basic_communication *m_serialPortManager;
@@ -68,6 +73,12 @@ private:
     file_operation *m_fileOp;
     QStandardItemModel *m_fileSystemModel;
     QStandardItem *m_rootItem; // 根节点（MF）
+    ISO14443Adapter *m_isoAdapter = nullptr;  // 适配器指针
+
+    void onISO14443ModeToggled(bool enabled);  // 模式切换
+    void onSendISO14443Cmd();                    // 发送标准命令
+    void onFullReadISO14443();                   // 一键完整读卡
+    void onProtocolStep(const QString &step, const QByteArray &tx, const QByteArray &rx);
     void initUI();
     void initConnect();
     bool m_isOperating; // 操作互斥标记，防止并发操作

@@ -50,8 +50,6 @@ private:
     QByteArray sendChunkCmd(const QByteArray &cmdData, int timeout = 2000);
     QString    parseErrorCode(quint8 errorCode);
     quint8     calcGlobalBlockAddr(int sector, int block);
-
-private:
     basic_communication *m_comm;
 };
 

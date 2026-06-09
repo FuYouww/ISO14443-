@@ -35,7 +35,7 @@ enum class ChecksumType {
     PN532_Special
 };
 
-// 帧配置结构体（万能协议适配，默认值100%对齐商家协议）
+// 帧配置结构体（万能协议适配协议）
 struct frameConfig
 {
     QString frameHead = "AA";               // 商家协议固定帧头0xAA

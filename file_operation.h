@@ -9,8 +9,17 @@ class file_operation : public QObject
 {
     Q_OBJECT
 public:
-    explicit file_operation(basic_communication *comm, QObject *parent = nullptr);
+    // 读卡器传输模式枚举
+    enum ReaderMode {
+        MODE_STANDARD_APDU,       // 标准APDU透传模式（适用于ACR122U等专业读卡器）
+        MODE_DESFIRE_NATIVE_0X28  // DESFire原生透传模式（适用于你的当前读卡器）
+    };
+    Q_ENUM(ReaderMode)
 
+    explicit file_operation(basic_communication *comm, QObject *parent = nullptr);
+    // 模式切换接口
+    void setReaderMode(ReaderMode mode);
+    ReaderMode currentReaderMode() const;
     // 核心接口（对应UI块操作按钮）
     // 集成式读卡：和调试助手完全一致的MF_Read命令
     bool mfReadCard(quint8 blockAddr, quint8 blockCount = 1, bool isKeyA = true, const QByteArray &key = QByteArray::fromHex("FFFFFFFFFFFF"));
@@ -21,7 +30,7 @@ public:
     bool resetCard(bool isTypeA = true);
     bool externalAuth(const QByteArray &authData);
     bool selectMF();
-    bool createDF(const QString &fdName);
+    // bool createDF(const QString &fdName);
     bool selectDF(const QByteArray &fdId);
     bool createDF(quint16 fileId,quint16 fileLen);
     bool createKeyFile(quint16 fuleId,quint8 KeyType,const QByteArray &key);
@@ -42,6 +51,7 @@ signals:
 
 private:
     basic_communication *m_comm;
+    ReaderMode m_readerMode;  // 当前读卡器模式
     QByteArray sendFileCmd(const QByteArray &apdu);
 };
 

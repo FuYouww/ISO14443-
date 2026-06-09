@@ -180,6 +180,7 @@ bool CmdConfigManager::saveConfig()
 {
     QReadLocker lock(&m_rwLock);
     QSettings settings(m_configFilePath, QSettings::IniFormat);
+    settings.setIniCodec("UTF-8");
     settings.beginGroup("CmdConfig");
 
     for (const CmdItem &item : m_cmdConfigList) {
@@ -228,4 +229,41 @@ bool CmdConfigManager::loadConfig()
         emit allConfigReset();
     }
     return hasConfig;
+}
+// 批量设置命令字，保证事务性（全部成功或全部失败）
+bool CmdConfigManager::setCmdCodeBatch(const QHash<CmdFunction, quint8> &changes)
+{
+    if (changes.isEmpty()) {
+        emit logOutput("批量更新：无变更项", "WARN");
+        return true;
+    }
+
+    // 先校验所有键值合法性
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        int index = static_cast<int>(it.key());
+        if (index < 0 || index >= m_cmdConfigList.size()) {
+            emit logOutput(QString("批量更新失败：功能枚举%1非法").arg(index), "ERROR");
+            return false;
+        }
+    }
+
+    // 批量写入
+    QWriteLocker lock(&m_rwLock);
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        int index = static_cast<int>(it.key());
+        m_cmdConfigList[index].cmdCode = it.value();
+    }
+    lock.unlock();
+
+    // 批量通知
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        int index = static_cast<int>(it.key());
+        emit logOutput(QString("批量更新：功能[%1]命令字=0x%2")
+                           .arg(m_cmdConfigList[index].funcName)
+                           .arg(it.value(), 2, 16, QChar('0')), "INFO");
+        emit configChanged(it.key(), m_cmdConfigList[index]);
+    }
+
+    emit logOutput(QString("批量更新完成，共%1项").arg(changes.size()), "INFO");
+    return true;
 }

@@ -95,11 +95,11 @@ void MainWindow::setTableViewCmdSetInit()
 
     // 表格初始化：行数=功能数量，列数固定3列
     ui->tableWidget_cmd_set->setRowCount(cmdList.size());
-    ui->tableWidget_cmd_set->setColumnCount(3);
+    ui->tableWidget_cmd_set->setColumnCount(4);
     ui->tableWidget_cmd_set->setMinimumHeight(270);
 
     // 列标题
-    QStringList columItem={"功能名称","命令字","默认值"};
+    QStringList columItem={"功能名称","命令字","默认值","实现方式"};
     ui->tableWidget_cmd_set->setHorizontalHeaderLabels(columItem);
 
     // 循环填充表格
@@ -119,6 +119,22 @@ void MainWindow::setTableViewCmdSetInit()
         QTableWidgetItem *defItem = new QTableWidgetItem(QString("%1").arg(item.defaultCmdCode, 2, 16, QChar('0')).toUpper());
         defItem->setFlags(defItem->flags() & ~Qt::ItemIsEditable);
         ui->tableWidget_cmd_set->setItem(i, 2, defItem);
+
+        QTableWidgetItem *implItem = new QTableWidgetItem();
+        switch(item.func) {
+        case CmdFunction::DecrementValue:
+        case CmdFunction::IncrementValue:
+        case CmdFunction::InitValueBlock:
+            implItem->setText("软件模拟(依赖写块)");
+            implItem->setToolTip("此功能通过软件实现，实际发送的是'写块'命令(0x21)，修改本行命令字无效");
+            implItem->setFlags(implItem->flags() & ~Qt::ItemIsEditable);
+            implItem->setBackground(QColor(255, 255, 200)); // 黄色背景警示
+            break;
+        default:
+            implItem->setText("硬件命令");
+            implItem->setToolTip("直接发送对应命令字到读卡器");
+        }
+        ui->tableWidget_cmd_set->setItem(i, 3, implItem);
     }
 
     // 表格优化
@@ -171,9 +187,16 @@ void MainWindow::initConnect()
     // 串口状态信号（队列连接，避免跨线程死锁）
     connect(m_serialPortManager, &basic_communication::comStateChanged, this, &MainWindow::onSerialStateChange, Qt::QueuedConnection);
     connect(m_serialPortManager, &basic_communication::errorOccurred, this, &MainWindow::onSerialError, Qt::QueuedConnection);
-    // 【修复】原始数据接收默认关闭高频输出，避免UI卡死，仅调试时开启
-    // connect(m_serialPortManager, &basic_communication::dataReceived, this, &MainWindow::onSerialDataReceive, Qt::QueuedConnection);
 
+    // // ========== ISO14443适配层初始化 ==========
+    // m_isoAdapter = new ISO14443Adapter(m_serialPortManager, this);
+    // // 绑定协议步骤日志
+    // connect(m_isoAdapter, &ISO14443Adapter::protocolStep,
+    //         this, &MainWindow::onProtocolStep, Qt::QueuedConnection);
+    // connect(m_isoAdapter, &ISO14443Adapter::logOutput,
+    //         this, &MainWindow::appendLog, Qt::QueuedConnection);
+    // connect(m_isoAdapter, &ISO14443Adapter::errorOccurred,
+    //         this, [this](const QString &err){ appendLog(err, "ERROR"); }, Qt::QueuedConnection);
     // 寻卡操作
     connect(ui->pushButton_typeA_findcard, &QPushButton::clicked, this, &MainWindow::sendFindTypeA, Qt::QueuedConnection);
     connect(ui->pushButton_typeB_findcard, &QPushButton::clicked, this, &MainWindow::sendFindTypeB, Qt::QueuedConnection);
@@ -518,9 +541,10 @@ void MainWindow::initConnect()
         ui->tableWidget_cmd_set->blockSignals(false);
     }, Qt::QueuedConnection);
 
-    // 【重要】请在UI中新增两个按钮：btn_apply_cmd_config（生效配置）、btn_reset_cmd_config（重置默认）
     // 生效配置按钮绑定
     connect(ui->btn_apply_cmd_config, &QPushButton::clicked, this, &MainWindow::onApplyCmdConfig, Qt::QueuedConnection);
+    // 保存配置按钮绑定
+    connect(ui->btn_save_cmd_config, &QPushButton::clicked, this, &MainWindow::onSaveCmdConfig, Qt::QueuedConnection);
     // 重置默认按钮绑定
     connect(ui->btn_reset_cmd_config, &QPushButton::clicked, this, &MainWindow::onResetCmdConfig, Qt::QueuedConnection);
     // === 文件树 ===
@@ -555,6 +579,17 @@ void MainWindow::initConnect()
             this, &MainWindow::onBuzzerOffClicked, Qt::QueuedConnection);
     connect(ui->pushButton_read_card_apply, &QPushButton::clicked,
             this, &MainWindow::onApplyWorkModeClicked, Qt::QueuedConnection);
+    // ISO14443模式切换（checkBox_iso14443_mode）
+    // connect(ui->checkBox_iso14443_mode, &QCheckBox::toggled,
+    //         this, &MainWindow::onISO14443ModeToggled, Qt::QueuedConnection);
+
+    // // 标准命令发送按钮
+    // connect(ui->pushButton_iso_send, &QPushButton::clicked,
+    //         this, &MainWindow::onSendISO14443Cmd, Qt::QueuedConnection);
+
+    // // 一键完整读卡
+    // connect(ui->pushButton_iso_fullread, &QPushButton::clicked,
+    //         this, &MainWindow::onFullReadISO14443, Qt::QueuedConnection);
 }
 void MainWindow::onSelectMFClicked()
 {
@@ -817,16 +852,11 @@ void MainWindow::onCmdTableItemChanged(QTableWidgetItem *item)
     // 输入合法，格式化显示为2位大写十六进制
     item->setText(QString("%1").arg(cmdCode, 2, 16, QChar('0')).toUpper());
 }
-
-// 生效配置：将表格中的配置同步到管理器，并保存到本地
-void MainWindow::onApplyCmdConfig()
+QHash<int, quint8> MainWindow::collectValidCmdCodes(QStringList *errors)
 {
-    LOCK_OPERATION();
-    appendLog("=== 开始生效自定义命令配置 ===", "INFO");
-    CmdConfigManager *cmdMgr = CmdConfigManager::getInstance();
+    QHash<int, quint8> result;
     int rowCount = ui->tableWidget_cmd_set->rowCount();
 
-    bool allSuccess = true;
     for (int i = 0; i < rowCount; i++) {
         QTableWidgetItem *item = ui->tableWidget_cmd_set->item(i, 1);
         if (!item) continue;
@@ -834,46 +864,133 @@ void MainWindow::onApplyCmdConfig()
         bool ok = false;
         quint8 cmdCode = item->text().toUInt(&ok, 16);
         if (!ok) {
-            appendLog(QString("第%1行命令字解析失败").arg(i+1), "ERROR");
-            allSuccess = false;
-            continue;
+            if (errors) {
+                *errors << QString("第%1行(%2): 非法十六进制").arg(i+1).arg(item->text());
+            }
+            continue;  // ✅ 跳过非法的，不中断
         }
-
-        // 更新配置
-        bool result = cmdMgr->setCmdCode(static_cast<CmdFunction>(i), cmdCode);
-        if (!result) {
-            allSuccess = false;
-        }
+        result.insert(i, cmdCode);
     }
-
-    // 保存到本地
-    if (allSuccess) {
-        cmdMgr->saveConfig();
-        appendLog("✅ 自定义命令配置生效成功，已保存到本地", "INFO");
-        QMessageBox::information(this, "成功", "命令配置已生效");
-    } else {
-        appendLog("❌ 部分命令配置生效失败", "ERROR");
-        QMessageBox::warning(this, "警告", "部分命令配置生效失败，请查看日志");
-    }
-
-    UNLOCK_OPERATION();
+    return result;
 }
 
-// 重置为默认值
-void MainWindow::onResetCmdConfig()
+// ==================== 辅助：刷新表格显示 ====================
+void MainWindow::refreshCmdTable()
 {
-    QMessageBox::StandardButton btn = QMessageBox::question(this, "确认重置", "确定要将所有命令配置重置为默认值吗？");
-    if (btn != QMessageBox::Yes) {
+    ui->tableWidget_cmd_set->blockSignals(true);
+    QList<CmdItem> cmdList = CmdConfigManager::getInstance()->getAllCmdItems();
+    for (int i = 0; i < cmdList.size() && i < ui->tableWidget_cmd_set->rowCount(); i++) {
+        QTableWidgetItem *item = ui->tableWidget_cmd_set->item(i, 1);
+        if (item) {
+            item->setText(QString("%1").arg(cmdList[i].cmdCode, 2, 16, QChar('0')).toUpper());
+        }
+    }
+    ui->tableWidget_cmd_set->blockSignals(false);
+}
+void MainWindow::onApplyCmdConfig()
+{
+    LOCK_OPERATION();
+    appendLog("=== 开始生效自定义命令配置 ===", "INFO");
+
+    CmdConfigManager *cmdMgr = CmdConfigManager::getInstance();
+
+    // 1. 收集表格中的有效配置
+    QStringList errors;
+    QHash<int, quint8> validCodes = collectValidCmdCodes(&errors);
+
+    // 2. 如果有非法输入，拒绝全部（保持原子性）
+    if (!errors.isEmpty()) {
+        appendLog("❌ 以下行配置非法，未做任何修改：\n" + errors.join("\n"), "ERROR");
+        QMessageBox::warning(this, "配置失败",
+                             "以下行包含非法字符，请修正后重试：\n" + errors.join("\n"));
+        UNLOCK_OPERATION();
         return;
     }
 
-    LOCK_OPERATION();
-    CmdConfigManager::getInstance()->resetAllToDefault();
-    CmdConfigManager::getInstance()->saveConfig();
-    appendLog("所有命令配置已重置为默认值", "INFO");
-    QMessageBox::information(this, "成功", "已重置为默认命令配置");
+    // 3. 检查是否有实际变化
+    bool hasChanges = false;
+    for (auto it = validCodes.begin(); it != validCodes.end(); ++it) {
+        quint8 current = cmdMgr->getCmdCode(static_cast<CmdFunction>(it.key()));
+        if (current != it.value()) {
+            hasChanges = true;
+            break;
+        }
+    }
+
+    if (!hasChanges) {
+        appendLog("ℹ️ 没有需要生效的修改", "INFO");
+        QMessageBox::information(this, "提示", "当前配置与内存一致，无需生效");
+        UNLOCK_OPERATION();
+        return;
+    }
+
+    // 4. 批量更新到内存（需要CmdConfigManager支持批量，或者逐个设置）
+    bool allOk = true;
+    for (auto it = validCodes.begin(); it != validCodes.end(); ++it) {
+        if (!cmdMgr->setCmdCode(static_cast<CmdFunction>(it.key()), it.value())) {
+            allOk = false;
+        }
+    }
+
+    if (allOk) {
+        appendLog(QString("✅ 已生效%1项配置到内存（未保存到文件）").arg(validCodes.size()), "INFO");
+        QMessageBox::information(this, "成功",
+                                 QString("已生效%1项配置。\n⚠️ 重启后丢失，请手动点击【保存配置】持久化！").arg(validCodes.size()));
+    } else {
+        appendLog("❌ 部分配置生效失败", "ERROR");
+        QMessageBox::warning(this, "警告", "部分配置生效失败，请查看日志");
+    }
+
     UNLOCK_OPERATION();
 }
+
+// ==================== 【重构】保存配置：只写文件，不同步表格 ====================
+void MainWindow::onSaveCmdConfig()
+{
+    // ❌ 不要 LOCK_OPERATION，这不是卡片操作，不占用硬件
+    // 也不要同步表格，假设用户已经点过"生效"了
+
+    CmdConfigManager *cmdMgr = CmdConfigManager::getInstance();
+
+    appendLog("=== 保存配置到本地文件 ===", "INFO");
+
+    if (cmdMgr->saveConfig()) {
+        QString path = cmdMgr->configFilePath();  // ✅ 现在有这个接口了
+        appendLog("✅ 配置已保存: " + path, "INFO");
+        QMessageBox::information(this, "成功", "配置已持久化保存到：\n" + path);
+    } else {
+        appendLog("❌ 保存失败，路径: " + cmdMgr->configFilePath(), "ERROR");
+        QMessageBox::critical(this, "严重错误",
+                              "保存到文件失败！\n请检查程序目录是否有写入权限。\n"
+                              "当前内存中的配置将在重启后丢失。");
+    }
+}
+
+// ==================== 【重构】重置默认：恢复出厂+立即保存 ====================
+void MainWindow::onResetCmdConfig()
+{
+    QMessageBox::StandardButton btn = QMessageBox::question(this, "确认重置",
+                                                            "确定重置所有命令为默认值吗？\n此操作会立即保存到文件。");
+    if (btn != QMessageBox::Yes) return;
+
+    LOCK_OPERATION();
+    CmdConfigManager *cmdMgr = CmdConfigManager::getInstance();
+
+    cmdMgr->resetAllToDefault();
+
+    // 重置后立即保存，避免用户忘记点保存
+    if (cmdMgr->saveConfig()) {
+        appendLog("✅ 已重置为默认值并保存", "INFO");
+        refreshCmdTable();  // 刷新UI显示
+        QMessageBox::information(this, "成功", "已恢复默认配置并保存");
+    } else {
+        appendLog("❌ 重置成功但保存失败", "ERROR");
+        QMessageBox::warning(this, "警告", "配置已重置，但文件保存失败！");
+    }
+
+    UNLOCK_OPERATION();
+}
+
 void MainWindow::onRefreshTreeClicked()
 {
     LOCK_OPERATION();
@@ -891,25 +1008,37 @@ void MainWindow::onRefreshTreeClicked()
 void MainWindow::onCreateDFClicked()
 {
     LOCK_OPERATION();
-    QString dfName = ui->lineEdit_df_name->text().trimmed();
-    if (dfName.isEmpty()) {
-        appendLog("DF名称不能为空", "ERROR");
+
+    // 读取文件ID（十六进制文本→整数）
+    QString idStr = ui->lineEdit_file_id->text().trimmed();
+    bool ok;
+    quint16 fileId = idStr.toUInt(&ok, 16);
+    if (!ok || idStr.length() != 4) {
+        appendLog("文件ID必须是4位十六进制（如 0001）", "ERROR");
         UNLOCK_OPERATION();
         return;
     }
-    bool ok = m_fileOp->createDF(dfName);
-    if (ok) {
-        QStandardItem *dfItem = new QStandardItem(dfName);
-        dfItem->setData("DF", Qt::UserRole);
+
+    // 读取文件长度（保留原来的spinBox）
+    quint16 fileLen = static_cast<quint16>(ui->spinBox_file_len_create->value());
+
+    bool success = m_fileOp->createDF(fileId, fileLen);
+
+    if (success) {
+        // 更新树形控件
+        QStandardItem *dfItem = new QStandardItem(
+            QString("DF 0x%1").arg(fileId, 4, 16, QChar('0'))
+            );
+        dfItem->setData(QByteArray::fromHex(idStr.toLatin1()), Qt::UserRole); // 可选存储原始FID
         m_rootItem->appendRow(dfItem);
         ui->treeView_file->expandAll();
-        appendLog("建立DF成功：" + dfName, "INFO");
+        appendLog("建立DF成功，ID: 0x" + idStr, "INFO");
     } else {
         appendLog("建立DF失败", "ERROR");
     }
+
     UNLOCK_OPERATION();
 }
-
 void MainWindow::onSelectDFClicked()
 {
     LOCK_OPERATION();

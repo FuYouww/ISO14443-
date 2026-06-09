@@ -2,6 +2,7 @@
 
 file_operation::file_operation(basic_communication *comm, QObject *parent)
     : QObject(parent), m_comm(comm)
+    , m_readerMode(MODE_DESFIRE_NATIVE_0X28)  // 默认使用当前读卡器模式
 {}
 
 QByteArray file_operation::sendFileCmd(const QByteArray &apdu)
@@ -289,33 +290,131 @@ bool file_operation::selectDF(const QByteArray &dfId)
 }
 
 // 创建DF（简化版本）
-bool file_operation::createDF(const QString &dfName)
+bool file_operation::createDF(quint16 fileId, quint16 fileLen)
 {
-    emit logOutput("创建DF: " + dfName, "INFO");
-    // 简化版本：发送 CREATE FILE 命令（实际FCI需要根据卡规范）
+    // 构造发送日志
+    QString log = QString("创建DF：ID=0x%1，长度=%2").arg(fileId,4,16,QChar('0')).arg(fileLen);
+    emit logOutput(log, "INFO");
+
+    // 构建 CREATE FILE APDU (ISO 7816-4)
     QByteArray apdu;
-    apdu.append(static_cast<char>(0x00));
-    apdu.append(static_cast<char>(0xE0));   // CREATE FILE
-    apdu.append(static_cast<char>(0x00));
-    apdu.append(static_cast<char>(0x00));
-    // 示例FCI（固定模板）
-    QByteArray fci = QByteArray::fromHex("62 00 82 02 00 01"); // 长度6
-    apdu.append(static_cast<char>(fci.size()));
-    apdu.append(fci);
-    QByteArray resp = sendFileCmd(apdu);
+    apdu.append(static_cast<char>(0x00));     // CLA
+    apdu.append(static_cast<char>(0xE0));     // INS CREATE FILE
+    apdu.append(static_cast<char>(0x00));     // P1
+    apdu.append(static_cast<char>(0x00));     // P2
+
+    // FCI (File Control Information) 模板内容
+    QByteArray fci;
+
+    // 文件描述符 (tag 0x82) - 可选，但方便指定文件类型
+    fci.append(static_cast<char>(0x82));      // 文件描述符 tag
+    fci.append(static_cast<char>(0x02));      // 长度2
+    fci.append(static_cast<char>(0x38));      // 表示 DF 类型（二进制：0011 1000）
+    fci.append(static_cast<char>(0x00));      // 保留，或访问权限
+
+    // 文件标识符 (tag 0x83) - 必选
+    fci.append(static_cast<char>(0x83));      // 文件标识符 tag
+    fci.append(static_cast<char>(0x02));      // 长度2
+    fci.append(static_cast<char>((fileId >> 8) & 0xFF));  // 高字节
+    fci.append(static_cast<char>(fileId & 0xFF));         // 低字节
+
+    // 文件大小 (tag 0x82 或 0x80?) - 某些规范用 0x80，但0x82更常见
+    // 注意：前面已用过0x82，为避免重复，有些卡使用0x80表示文件大小
+    fci.append(static_cast<char>(0x80));      // 文件大小 tag (有的规范用0x80)
+    fci.append(static_cast<char>(0x02));      // 长度2
+    fci.append(static_cast<char>((fileLen >> 8) & 0xFF)); // 高字节
+    fci.append(static_cast<char>(fileLen & 0xFF));        // 低字节
+
+    // FCI 模板总长度
+    apdu.append(static_cast<char>(fci.size())); // Lc
+    apdu.append(fci);                           // FCI data
+
+    // 发送命令并获取响应
+    QByteArray resp = sendFileCmd(apdu); // 假设该函数已实现，返回至少SW1SW2
+
+    // 解析响应（简化：若SW1=0x90, SW2=0x00则成功）
     if (resp.size() < 2) {
-        emit logOutput("创建DF失败：响应数据不足", "ERROR");
+        emit logOutput("响应长度不足", "ERROR");
         return false;
     }
-    quint8 sw1 = static_cast<quint8>(resp[resp.size()-2]);
-    quint8 sw2 = static_cast<quint8>(resp[resp.size()-1]);
+    unsigned char sw1 = static_cast<unsigned char>(resp.at(resp.size()-2));
+    unsigned char sw2 = static_cast<unsigned char>(resp.at(resp.size()-1));
     if (sw1 == 0x90 && sw2 == 0x00) {
         emit logOutput("创建DF成功", "INFO");
         return true;
     } else {
-        emit logOutput(QString("创建DF失败，SW1SW2: %1%2")
-                           .arg(sw1, 2, 16, QChar('0'))
-                           .arg(sw2, 2, 16, QChar('0')), "ERROR");
+        QString err = QString("创建DF失败，状态码: 0x%1%2").arg(sw1,2,16,QChar('0')).arg(sw2,2,16,QChar('0'));
+        emit logOutput(err, "ERROR");
+        return false;
+    }
+}
+void file_operation::setReaderMode(ReaderMode mode)
+{
+    if (m_readerMode != mode) {
+        m_readerMode = mode;
+        QString modeStr = (mode == MODE_STANDARD_APDU) ? "标准APDU" : "DESFire原生";
+        emit logOutput(QString("读卡器模式已切换为：%1").arg(modeStr), "INFO");
+    }
+}
+
+file_operation::ReaderMode file_operation::currentReaderMode() const
+{
+    return m_readerMode;
+}
+bool file_operation::createKeyFile(quint16 fileId, quint8 keyType, const QByteArray &key)
+{
+    if (key.size() != 6 && key.size() != 8 && key.size() != 16) {
+        emit logOutput("错误：密钥长度必须为6/8/16字节", "ERROR");
+        return false;
+    }
+
+    emit logOutput(QString("创建密钥文件：ID=0x%1，密钥类型=%2，密钥长度=%3")
+                       .arg(fileId, 4, 16, QChar('0')).arg(keyType).arg(key.size()), "INFO");
+
+    // 构造 CREATE FILE APDU (ISO 7816-4)
+    QByteArray apdu;
+    apdu.append(static_cast<char>(0x00));     // CLA
+    apdu.append(static_cast<char>(0xE0));     // INS CREATE FILE
+    apdu.append(static_cast<char>(0x00));     // P1
+    apdu.append(static_cast<char>(0x00));     // P2
+
+    // FCI 模板
+    QByteArray fci;
+
+    // 文件描述符 (tag 0x82) - 密钥文件类型
+    fci.append(static_cast<char>(0x82));
+    fci.append(static_cast<char>(0x01));
+    fci.append(static_cast<char>(0x0A | (keyType & 0x0F)));  // 密钥文件类型
+
+    // 文件标识符 (tag 0x83)
+    fci.append(static_cast<char>(0x83));
+    fci.append(static_cast<char>(0x02));
+    fci.append(static_cast<char>((fileId >> 8) & 0xFF));
+    fci.append(static_cast<char>(fileId & 0xFF));
+
+    // 密钥值 (tag 0xC0)
+    fci.append(static_cast<char>(0xC0));
+    fci.append(static_cast<char>(key.size()));
+    fci.append(key);
+
+    apdu.append(static_cast<char>(fci.size()));  // Lc
+    apdu.append(fci);
+
+    QByteArray resp = sendFileCmd(apdu);
+    if (resp.size() < 2) {
+        emit logOutput("创建密钥文件失败：响应长度不足", "ERROR");
+        return false;
+    }
+
+    quint8 sw1 = static_cast<quint8>(resp[resp.size() - 2]);
+    quint8 sw2 = static_cast<quint8>(resp[resp.size() - 1]);
+
+    if (sw1 == 0x90 && sw2 == 0x00) {
+        emit logOutput("✅ 创建密钥文件成功", "INFO");
+        return true;
+    } else {
+        emit logOutput(QString("❌ 创建密钥文件失败，SW1SW2: %1%2")
+                           .arg(sw1, 2, 16, QChar('0')).arg(sw2, 2, 16, QChar('0')), "ERROR");
         return false;
     }
 }
