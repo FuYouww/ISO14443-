@@ -81,12 +81,31 @@ void MainWindow::initUI()
     ui->lineEdit_frame_content->setText("AA"); // 【协议固定】帧头0xAA
     ui->lineEdit_frame_content_tail->setText("BB"); // 【协议固定】帧尾0xBB
     ui->checkBox_length->setChecked(true); // 【协议固定】启用长度域
+
+     initCmdModeCombo();
     //命令集长度初始化
     //ui->tableWidget_cmd_set->
     // 初始状态：串口未打开，禁用所有卡操作按钮
     setAllOperationWidgetEnabled(false);
 }
+void MainWindow::initCmdModeCombo()
+{
+    ui->comboBox_cmd_mode->clear();
+    // 填充下拉框：value 关联 CmdMode 枚举
+    ui->comboBox_cmd_mode->addItem("自定义集成命令（厂商协议）",
+                                   static_cast<int>(CmdMode::CustomIntegration));
+    ui->comboBox_cmd_mode->addItem("ISO14443标准命令（标准帧）",
+                                   static_cast<int>(CmdMode::ISO14443Standard));
+    ui->comboBox_cmd_mode->addItem("自定义帧结构（扩展）",
+                                   static_cast<int>(CmdMode::CustomFrame));
 
+    // 默认选中自定义集成（兼容现有逻辑）
+    ui->comboBox_cmd_mode->setCurrentIndex(0);
+
+    // 初始状态：只显示厂商命令表格
+    ui->tableWidget_iso14443cmd_set->setVisible(false);
+    ui->tableWidget_cmd_set->setVisible(true);
+}
 void MainWindow::setTableViewCmdSetInit()
 {
     // 获取配置管理器单例
@@ -173,8 +192,287 @@ void MainWindow::setTableViewCmdSetInit()
     ui->tableWidget_core_set->horizontalHeader()->setStretchLastSection(true);
     ui->tableWidget_core_set->setMinimumHeight(180);
 }
+void MainWindow::setISO14443CmdTableInit()
+{
+    // 定义ISO14443标准命令库（含数据段模板）
+    m_isoCmdList = {
+        {"REQA",          0x26, "",                    "请求A型卡，无数据段",       false},
+        {"WUPA",          0x52, "",                    "唤醒A型卡，无数据段",       false},
+        {"ANTICOLL_CL1",  0x93, "nvb:1",               "防冲突循环1（NVB=0x20）",   false},
+        {"SELECT_CL1",    0x93, "uid:4",               "选卡循环1（4字节UID）",       false},
+        {"AUTH_A",        0x60, "block:1,key:6",       "认证KeyA（块号+6字节密钥）", false},
+        {"AUTH_B",        0x61, "block:1,key:6",       "认证KeyB（块号+6字节密钥）", false},
+        {"READ",          0x30, "block:1",             "读块（1字节块地址）",         true},
+        {"WRITE",         0xA0, "block:1,data:16",     "写块（块地址+16字节数据）",   true},
+        {"HLTA",          0x50, "",                    "休眠卡，无数据段",           false},
+        {"DECREMENT",     0xC0, "block:1,value:4",     "减值（块地址+4字节数值）",    true},
+        {"INCREMENT",     0xC1, "block:1,value:4",     "增值（块地址+4字节数值）",    true}
+    };
 
+    QTableWidget *table = ui->tableWidget_iso14443cmd_set;
+    table->clear();
+    table->setRowCount(m_isoCmdList.size());
+    table->setColumnCount(5);
+    table->setHorizontalHeaderLabels({"命令名称", "命令码", "数据段模板", "需认证", "描述"});
 
+    for (int i = 0; i < m_isoCmdList.size(); ++i) {
+        const ISO14443CmdItem &item = m_isoCmdList[i];
+
+        // 第0列：命令名称（只读）
+        QTableWidgetItem *nameItem = new QTableWidgetItem(item.name);
+        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+        table->setItem(i, 0, nameItem);
+
+        // 第1列：命令码（十六进制，只读）
+        QTableWidgetItem *codeItem = new QTableWidgetItem(
+            QString("0x%1").arg(item.isoCode, 2, 16, QChar('0')).toUpper());
+        codeItem->setFlags(codeItem->flags() & ~Qt::ItemIsEditable);
+        table->setItem(i, 1, codeItem);
+
+        // 第2列：数据段模板（只读，用于提示用户需要填什么参数）
+        QTableWidgetItem *tmplItem = new QTableWidgetItem(item.dataTemplate);
+        tmplItem->setFlags(tmplItem->flags() & ~Qt::ItemIsEditable);
+        tmplItem->setBackground(QColor(230, 240, 255)); // 淡蓝底提示
+        table->setItem(i, 2, tmplItem);
+
+        // 第3列：是否需要前置认证
+        QTableWidgetItem *authItem = new QTableWidgetItem(item.needAuth ? "是" : "否");
+        authItem->setFlags(authItem->flags() & ~Qt::ItemIsEditable);
+        table->setItem(i, 3, authItem);
+
+        // 第4列：描述
+        QTableWidgetItem *descItem = new QTableWidgetItem(item.description);
+        descItem->setFlags(descItem->flags() & ~Qt::ItemIsEditable);
+        table->setItem(i, 4, descItem);
+    }
+
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->resizeColumnsToContents();
+    table->setMinimumHeight(300);
+
+    appendLog(QString("ISO14443命令表格已加载，共%1条标准命令").arg(m_isoCmdList.size()), "INFO");
+}
+void MainWindow::onCmdModeChanged(int index)
+{
+    CmdMode mode = static_cast<CmdMode>(ui->comboBox_cmd_mode->currentData().toInt());
+
+    appendLog(QString("=== 命令模式切换为：%1 ===").arg(ui->comboBox_cmd_mode->currentText()), "INFO");
+
+    switch (mode) {
+    case CmdMode::CustomIntegration:
+        // 显示厂商命令表格，隐藏ISO表格
+        ui->tableWidget_cmd_set->setVisible(true);
+        ui->tableWidget_iso14443cmd_set->setVisible(false);
+        break;
+
+    case CmdMode::ISO14443Standard:
+        // 显示ISO表格，隐藏厂商表格
+        ui->tableWidget_cmd_set->setVisible(false);
+        ui->tableWidget_iso14443cmd_set->setVisible(true);
+        setISO14443CmdTableInit();  // 刷新/初始化ISO命令集
+        break;
+
+    case CmdMode::CustomFrame:
+        // 预留：可在此启用自定义模板编辑器
+        ui->tableWidget_cmd_set->setVisible(false);
+        ui->tableWidget_iso14443cmd_set->setVisible(true);
+        appendLog("自定义帧结构模式：当前使用ISO14443表格作为基础，支持模板编辑", "WARN");
+        setISO14443CmdTableInit();
+        break;
+    }
+}
+// ==================== 【核心】数据段构建：根据模板字符串生成二进制数据段 ====================
+QByteArray MainWindow::buildDataSegment(const QString &templateStr,
+                                        const QHash<QString, QByteArray> &fieldValues)
+{
+    QByteArray segment;
+    if (templateStr.isEmpty()) return segment;
+
+    // 模板格式： "fieldName:length,fieldName2:length2"
+    QStringList fields = templateStr.split(",", Qt::SkipEmptyParts);
+
+    for (const QString &field : fields) {
+        QStringList parts = field.split(":");
+        if (parts.size() != 2) continue;
+
+        QString fieldName = parts[0].trimmed();
+        int fieldLen = parts[1].trimmed().toInt();
+
+        QByteArray value = fieldValues.value(fieldName);
+
+        // 如果用户未提供，尝试从UI控件自动获取
+        if (value.isEmpty()) {
+            value = collectFieldValues(templateStr).value(fieldName);
+        }
+
+        // 按指定长度截取或填充
+        if (value.size() > fieldLen) {
+            value = value.left(fieldLen); // 截断
+        } else if (value.size() < fieldLen) {
+            value.append(QByteArray(fieldLen - value.size(), '\x00')); // 补零
+        }
+
+        segment.append(value);
+    }
+
+    return segment;
+}
+
+// 辅助：从现有UI控件自动提取参数字段（兼容现有UI）
+QHash<QString, QByteArray> MainWindow::collectFieldValues(const QString &templateStr)
+{
+    QHash<QString, QByteArray> values;
+
+    // 根据模板中出现的字段名，从现有UI控件提取
+    if (templateStr.contains("block")) {
+        int sector = ui->spinBox_sectors->value();
+        int block = ui->spinBox_block_number->value();
+        quint8 addr = static_cast<quint8>(sector * 4 + block);
+        values.insert("block", QByteArray(1, static_cast<char>(addr)));
+        values.insert("blkAddr", QByteArray(1, static_cast<char>(addr))); // 别名兼容
+    }
+
+    if (templateStr.contains("key")) {
+        bool isKeyA = ui->radioButton_keyA_chunk->isChecked();
+        QString keyStr = isKeyA ? ui->lineEdit_key_A->text() : ui->lineEdit_key_B->text();
+        keyStr.remove(" ");
+        values.insert("key", QByteArray::fromHex(keyStr.toLatin1()));
+    }
+
+    if (templateStr.contains("data")) {
+        QString dataStr = ui->lineEdit_write_chunk->text().remove(" ");
+        values.insert("data", QByteArray::fromHex(dataStr.toLatin1()));
+    }
+
+    if (templateStr.contains("value")) {
+        quint32 val = ui->lineEdit_value_change->text().toUInt();
+        QByteArray valBytes;
+        valBytes.append(static_cast<char>(val & 0xFF));
+        valBytes.append(static_cast<char>((val >> 8) & 0xFF));
+        valBytes.append(static_cast<char>((val >> 16) & 0xFF));
+        valBytes.append(static_cast<char>((val >> 24) & 0xFF));
+        values.insert("value", valBytes); // 小端序4字节
+    }
+
+    if (templateStr.contains("mode")) {
+        bool isKeyA = ui->radioButton_keyA_chunk->isChecked();
+        values.insert("mode", QByteArray(1, isKeyA ? '\x00' : '\x02'));
+    }
+
+    if (templateStr.contains("uid")) {
+        // 从显示框或缓存获取UID（简化处理）
+        QString uidStr = ui->textEdit_data_show->toPlainText().remove(" ").left(8);
+        values.insert("uid", QByteArray::fromHex(uidStr.toLatin1()));
+    }
+
+    if (templateStr.contains("nvb")) {
+        values.insert("nvb", QByteArray(1, '\x20')); // 防冲突默认NVB=0x20
+    }
+
+    return values;
+}
+void MainWindow::onSendCommandClicked()
+{
+    LOCK_OPERATION();
+
+    CmdMode mode = static_cast<CmdMode>(ui->comboBox_cmd_mode->currentData().toInt());
+    int currentRow = -1;
+
+    if (mode == CmdMode::CustomIntegration) {
+        currentRow = ui->tableWidget_cmd_set->currentRow();
+    } else {
+        currentRow = ui->tableWidget_iso14443cmd_set->currentRow();
+    }
+
+    if (currentRow < 0) {
+        appendLog("请先选择一条命令", "WARN");
+        UNLOCK_OPERATION();
+        return;
+    }
+
+    switch (mode) {
+    case CmdMode::CustomIntegration: {
+        // 模式0：走现有厂商命令流程（复用 CmdConfigManager）
+        CmdFunction func = static_cast<CmdFunction>(currentRow);
+        quint8 cmdCode = CmdConfigManager::getInstance()->getCmdCode(func);
+        appendLog(QString("发送自定义集成命令：功能=%1, 命令字=0x%2")
+                      .arg(currentRow).arg(cmdCode, 2, 16, QChar('0')), "INFO");
+        // 此处可复用现有按钮逻辑，或调用 chunk_operation 的对应接口
+        // 示例：直接通过 sendChunkCmd 发送（需要暴露接口或反射调用）
+        break;
+    }
+
+    case CmdMode::ISO14443Standard: {
+        // 模式1：构建ISO14443标准数据段并发送
+        if (currentRow >= m_isoCmdList.size()) break;
+        const ISO14443CmdItem &item = m_isoCmdList[currentRow];
+
+        // 检查认证状态
+        if (item.needAuth && m_isoAdapter && !m_isoAdapter->isAuthenticated()) {
+            appendLog("该命令需要前置认证，请先执行 AUTH_A / AUTH_B", "ERROR");
+            UNLOCK_OPERATION();
+            return;
+        }
+
+        // 构建数据段：CMD + 参数
+        QByteArray dataSegment;
+        dataSegment.append(static_cast<char>(item.isoCode));
+        dataSegment.append(buildDataSegment(item.dataTemplate, QHash<QString, QByteArray>()));
+
+        appendLog(QString("构建ISO14443数据段：CMD=0x%1, DATA=%2")
+                      .arg(item.isoCode, 2, 16, QChar('0'))
+                      .arg(QString::fromLatin1(dataSegment.toHex(' '))), "SEND");
+
+        // 发送方式A：直接通过 basic_communication 发送原始帧（标准短帧）
+        // 发送方式B：通过 ISO14443Adapter 发送（推荐，含协议步骤日志）
+        if (m_isoAdapter) {
+            // 根据命令类型调用对应适配器接口
+            switch (item.isoCode) {
+            case 0x26: { // REQA
+                QByteArray atqa;
+                m_isoAdapter->requestA(atqa);
+                break;
+            }
+            case 0x60: { // AUTH_A
+                int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+                QString keyStr = ui->radioButton_keyA_chunk->isChecked() ?
+                                     ui->lineEdit_key_A->text() : ui->lineEdit_key_B->text();
+                keyStr.remove(" ");
+                m_isoAdapter->authenticate(block, true, QByteArray::fromHex(keyStr.toLatin1()));
+                break;
+            }
+            case 0x30: { // READ
+                int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+                QByteArray data;
+                m_isoAdapter->readBlock(block, data);
+                break;
+            }
+            case 0xA0: { // WRITE
+                int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+                QString dataStr = ui->lineEdit_write_chunk->text().remove(" ");
+                m_isoAdapter->writeBlock(block, QByteArray::fromHex(dataStr.toLatin1()));
+                break;
+            }
+            case 0x50: { // HLTA
+                m_isoAdapter->halt();
+                break;
+            }
+            default:
+                // 未适配的命令直接透传
+                m_serialPortManager->sendData(dataSegment);
+                break;
+            }
+        }
+        break;
+    }
+
+    case CmdMode::CustomFrame:
+        appendLog("自定义帧结构模式：请使用数据段模板编辑器配置字段", "INFO");
+        break;
+    }
+
+    UNLOCK_OPERATION();
+}
 void MainWindow::initConnect()
 {
     // 基础串口操作按钮
@@ -184,24 +482,23 @@ void MainWindow::initConnect()
     connect(ui->pushButton_clear, &QPushButton::clicked, this, &MainWindow::clearLog, Qt::QueuedConnection);
     connect(ui->pushButton_save, &QPushButton::clicked, this, &MainWindow::saveLog, Qt::QueuedConnection);
 
-    // 串口状态信号（队列连接，避免跨线程死锁）
+
     connect(m_serialPortManager, &basic_communication::comStateChanged, this, &MainWindow::onSerialStateChange, Qt::QueuedConnection);
     connect(m_serialPortManager, &basic_communication::errorOccurred, this, &MainWindow::onSerialError, Qt::QueuedConnection);
 
-    // // ========== ISO14443适配层初始化 ==========
-    // m_isoAdapter = new ISO14443Adapter(m_serialPortManager, this);
-    // // 绑定协议步骤日志
-    // connect(m_isoAdapter, &ISO14443Adapter::protocolStep,
-    //         this, &MainWindow::onProtocolStep, Qt::QueuedConnection);
-    // connect(m_isoAdapter, &ISO14443Adapter::logOutput,
-    //         this, &MainWindow::appendLog, Qt::QueuedConnection);
-    // connect(m_isoAdapter, &ISO14443Adapter::errorOccurred,
-    //         this, [this](const QString &err){ appendLog(err, "ERROR"); }, Qt::QueuedConnection);
+    m_isoAdapter = new ISO14443Adapter(m_serialPortManager, this);
+    // 绑定协议步骤日志
+    connect(m_isoAdapter, &ISO14443Adapter::protocolStep,
+            this, &MainWindow::onProtocolStep, Qt::QueuedConnection);
+    connect(m_isoAdapter, &ISO14443Adapter::logOutput,
+            this, &MainWindow::appendLog, Qt::QueuedConnection);
+    connect(m_isoAdapter, &ISO14443Adapter::errorOccurred,
+            this, [this](const QString &err){ appendLog(err, "ERROR"); }, Qt::QueuedConnection);
     // 寻卡操作
     connect(ui->pushButton_typeA_findcard, &QPushButton::clicked, this, &MainWindow::sendFindTypeA, Qt::QueuedConnection);
     connect(ui->pushButton_typeB_findcard, &QPushButton::clicked, this, &MainWindow::sendFindTypeB, Qt::QueuedConnection);
 
-    // 全局日志信号绑定（队列连接，避免UI卡死）
+    // 全局日志信号绑定
     connect(m_reader, &read_card::logOutput, this, &MainWindow::appendLog, Qt::QueuedConnection);
     connect(m_chunkOp, &chunk_operation::logOutput, this, &MainWindow::appendLog, Qt::QueuedConnection);
     connect(m_fileOp, &file_operation::logOutput, this, &MainWindow::appendLog, Qt::QueuedConnection);
@@ -579,17 +876,17 @@ void MainWindow::initConnect()
             this, &MainWindow::onBuzzerOffClicked, Qt::QueuedConnection);
     connect(ui->pushButton_read_card_apply, &QPushButton::clicked,
             this, &MainWindow::onApplyWorkModeClicked, Qt::QueuedConnection);
-    // ISO14443模式切换（checkBox_iso14443_mode）
-    // connect(ui->checkBox_iso14443_mode, &QCheckBox::toggled,
-    //         this, &MainWindow::onISO14443ModeToggled, Qt::QueuedConnection);
+    // ========== 命令模式切换（comboBox_cmd_mode）==========
+    connect(ui->comboBox_cmd_mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onCmdModeChanged, Qt::QueuedConnection);
 
-    // // 标准命令发送按钮
-    // connect(ui->pushButton_iso_send, &QPushButton::clicked,
-    //         this, &MainWindow::onSendISO14443Cmd, Qt::QueuedConnection);
+    // 标准命令发送按钮
+    connect(ui->pushButton_iso_send, &QPushButton::clicked,
+            this, &MainWindow::onSendISO14443Cmd, Qt::QueuedConnection);
 
-    // // 一键完整读卡
-    // connect(ui->pushButton_iso_fullread, &QPushButton::clicked,
-    //         this, &MainWindow::onFullReadISO14443, Qt::QueuedConnection);
+    // 一键完整读卡
+    connect(ui->pushButton_iso_fullread, &QPushButton::clicked,
+            this, &MainWindow::onFullReadISO14443, Qt::QueuedConnection);
 }
 void MainWindow::onSelectMFClicked()
 {
@@ -1159,9 +1456,138 @@ void MainWindow::onApplyWorkModeClicked()
 {
     LOCK_OPERATION();
     // 从UI获取当前选中的工作模式（假设有个 comboBox_work_mode）
-    int modeIndex = ui->comboBox_work_mode->currentIndex(); // 0=寻卡模式，1=命令模式
+    int modeIndex = ui->comboBox_op_mode->currentIndex(); // 0=寻卡模式，1=命令模式
     quint8 cmd = (modeIndex == 0) ? CMD_SET_MODE_FIND : CMD_SET_MODE_CMD;
     sendHardwareCmd(cmd);
     appendLog("工作模式已应用", "INFO");
+    UNLOCK_OPERATION();
+}
+void MainWindow::onProtocolStep(const QString &step, const QByteArray &tx, const QByteArray &rx)
+{
+    QString txStr = tx.isEmpty() ? "-" : QString::fromLatin1(tx.toHex(' ')).toUpper();
+    QString rxStr = rx.isEmpty() ? "-" : QString::fromLatin1(rx.toHex(' ')).toUpper();
+    appendLog(QString("[ISO14443] %1 | TX=%2 | RX=%3").arg(step, txStr, rxStr), "DEBUG");
+}
+// ==================== ISO14443模式切换 ====================
+void MainWindow::onISO14443ModeToggled(bool enabled)
+{
+    if (enabled) {
+        appendLog("ISO14443标准模式已启用", "INFO");
+        // 初始化适配器（如果未创建）
+        if (!m_isoAdapter) {
+            m_isoAdapter = new ISO14443Adapter(m_serialPortManager, this);
+            connect(m_isoAdapter, &ISO14443Adapter::protocolStep,
+                    this, &MainWindow::onProtocolStep, Qt::QueuedConnection);
+            connect(m_isoAdapter, &ISO14443Adapter::logOutput,
+                    this, &MainWindow::appendLog, Qt::QueuedConnection);
+        }
+    } else {
+        appendLog("ISO14443标准模式已关闭，使用厂商集成命令", "INFO");
+    }
+}
+
+// ==================== 发送ISO14443标准命令 ====================
+void MainWindow::onSendISO14443Cmd()
+{
+    LOCK_OPERATION();
+
+    if (!m_isoAdapter) {
+        appendLog("请先启用ISO14443模式", "ERROR");
+        UNLOCK_OPERATION();
+        return;
+    }
+
+    // 获取当前选中的命令行
+    int row = ui->tableWidget_iso14443cmd_set->currentRow();
+    if (row < 0 || row >= m_isoCmdList.size()) {
+        appendLog("请先选择一条ISO14443命令", "WARN");
+        UNLOCK_OPERATION();
+        return;
+    }
+
+    const ISO14443CmdItem &item = m_isoCmdList[row];
+
+    // 根据命令类型调用适配器接口
+    switch (item.isoCode) {
+    case 0x26: { // REQA
+        QByteArray atqa;
+        m_isoAdapter->requestA(atqa);
+        break;
+    }
+    case 0x52: { // WUPA
+        // 类似REQA
+        break;
+    }
+    case 0x93: { // ANTICOLL / SELECT
+        if (item.name.contains("ANTICOLL")) {
+            QByteArray uid;
+            m_isoAdapter->antiCollision(1, uid);
+        } else {
+            quint8 sak;
+            QByteArray uid = QByteArray::fromHex(ui->textEdit_data_show->toPlainText().remove(" ").left(8).toLatin1());
+            m_isoAdapter->select(1, uid, sak);
+        }
+        break;
+    }
+    case 0x60: { // AUTH_A
+        int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+        QString keyStr = ui->lineEdit_key_A->text().remove(" ");
+        m_isoAdapter->authenticate(block, true, QByteArray::fromHex(keyStr.toLatin1()));
+        break;
+    }
+    case 0x30: { // READ
+        int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+        QByteArray data;
+        m_isoAdapter->readBlock(block, data);
+        break;
+    }
+    case 0xA0: { // WRITE
+        int block = ui->spinBox_sectors->value() * 4 + ui->spinBox_block_number->value();
+        QString dataStr = ui->lineEdit_write_chunk->text().remove(" ");
+        m_isoAdapter->writeBlock(block, QByteArray::fromHex(dataStr.toLatin1()));
+        break;
+    }
+    case 0x50: { // HLTA
+        m_isoAdapter->halt();
+        break;
+    }
+    default:
+        appendLog("未实现的ISO14443命令: " + item.name, "ERROR");
+    }
+
+    UNLOCK_OPERATION();
+}
+
+// ==================== 一键完整ISO14443读卡流程 ====================
+void MainWindow::onFullReadISO14443()
+{
+    LOCK_OPERATION();
+
+    if (!m_isoAdapter) {
+        appendLog("请先启用ISO14443模式", "ERROR");
+        UNLOCK_OPERATION();
+        return;
+    }
+
+    int sector = ui->spinBox_sectors->value();
+    int block = ui->spinBox_block_number->value();
+    bool isKeyA = ui->radioButton_keyA_chunk->isChecked();
+    QString keyStr = isKeyA ? ui->lineEdit_key_A->text() : ui->lineEdit_key_B->text();
+    keyStr.remove(" ");
+
+    QByteArray uid, data;
+    bool ok = m_isoAdapter->fullReadCard(sector, block, isKeyA,
+                                         QByteArray::fromHex(keyStr.toLatin1()),
+                                         uid, data);
+
+    if (ok) {
+        QString uidStr = QString::fromLatin1(uid.toHex(' ')).toUpper();
+        QString dataStr = QString::fromLatin1(data.toHex(' ')).toUpper();
+        ui->textEdit_data_show->setText(QString("UID: %1\n数据: %2").arg(uidStr, dataStr));
+        appendLog("ISO14443完整读卡成功", "INFO");
+    } else {
+        appendLog("ISO14443完整读卡失败", "ERROR");
+    }
+
     UNLOCK_OPERATION();
 }

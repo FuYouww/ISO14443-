@@ -10,7 +10,7 @@ class chunk_operation : public QObject
 public:
     explicit chunk_operation(basic_communication *comm, QObject *parent = nullptr);
 
-    // ==================== 接口声明 100% 对齐实现 ====================
+    // ==================== 接口声明对齐实现 ====================
     bool     readCardUID();        // 读UID（返回bool，内部发信号）
     bool     haltCard();
     bool     verifyKey(int sector, int block, bool isKeyA, const QByteArray &key);

@@ -405,9 +405,9 @@
                  <property name="geometry">
                   <rect>
                    <x>0</x>
-                   <y>0</y>
+                   <y>-93</y>
                    <width>601</width>
-                   <height>299</height>
+                   <height>420</height>
                   </rect>
                  </property>
                  <layout class="QVBoxLayout" name="verticalLayout">
@@ -440,6 +440,24 @@
                     <layout class="QVBoxLayout" name="verticalLayout_4">
                      <item>
                       <widget class="QTableWidget" name="tableWidget_core_set"/>
+                     </item>
+                     <item>
+                      <widget class="QGroupBox" name="groupBox_sys_cmd_2">
+                       <property name="title">
+                        <string>iso标准命令操作</string>
+                       </property>
+                       <property name="checkable">
+                        <bool>true</bool>
+                       </property>
+                       <property name="checked">
+                        <bool>true</bool>
+                       </property>
+                       <layout class="QVBoxLayout" name="verticalLayout_5">
+                        <item>
+                         <widget class="QTableWidget" name="tableWidget_iso14443cmd_set"/>
+                        </item>
+                       </layout>
+                      </widget>
                      </item>
                      <item>
                       <widget class="QGroupBox" name="groupBox_22">
@@ -958,139 +976,6 @@ QPushButton:pressed {
              </property>
             </widget>
            </widget>
-           <widget class="QGroupBox" name="groupBox_5">
-            <property name="geometry">
-             <rect>
-              <x>40</x>
-              <y>560</y>
-              <width>431</width>
-              <height>191</height>
-             </rect>
-            </property>
-            <property name="title">
-             <string>ISO14443射频配置</string>
-            </property>
-            <widget class="QGroupBox" name="groupBox_6">
-             <property name="geometry">
-              <rect>
-               <x>10</x>
-               <y>30</y>
-               <width>221</width>
-               <height>131</height>
-              </rect>
-             </property>
-             <property name="title">
-              <string>同步头帧长度</string>
-             </property>
-             <widget class="QRadioButton" name="radioButton_1bit">
-              <property name="geometry">
-               <rect>
-                <x>20</x>
-                <y>30</y>
-                <width>110</width>
-                <height>23</height>
-               </rect>
-              </property>
-              <property name="text">
-               <string>1bit</string>
-              </property>
-              <property name="checked">
-               <bool>true</bool>
-              </property>
-             </widget>
-             <widget class="QRadioButton" name="radioButton_onehalf_bit">
-              <property name="geometry">
-               <rect>
-                <x>20</x>
-                <y>60</y>
-                <width>110</width>
-                <height>23</height>
-               </rect>
-              </property>
-              <property name="text">
-               <string>1.5bit</string>
-              </property>
-             </widget>
-             <widget class="QRadioButton" name="radioButton_3bit">
-              <property name="geometry">
-               <rect>
-                <x>20</x>
-                <y>90</y>
-                <width>110</width>
-                <height>23</height>
-               </rect>
-              </property>
-              <property name="text">
-               <string>3bit</string>
-              </property>
-             </widget>
-            </widget>
-            <widget class="QGroupBox" name="groupBox_7">
-             <property name="geometry">
-              <rect>
-               <x>240</x>
-               <y>30</y>
-               <width>171</width>
-               <height>131</height>
-              </rect>
-             </property>
-             <property name="title">
-              <string>CRC类型</string>
-             </property>
-             <widget class="QRadioButton" name="radioButton_crc_a">
-              <property name="geometry">
-               <rect>
-                <x>20</x>
-                <y>40</y>
-                <width>110</width>
-                <height>23</height>
-               </rect>
-              </property>
-              <property name="text">
-               <string>CRC_A</string>
-              </property>
-              <property name="checked">
-               <bool>true</bool>
-              </property>
-             </widget>
-             <widget class="QRadioButton" name="radioButton_crc_b">
-              <property name="geometry">
-               <rect>
-                <x>20</x>
-                <y>80</y>
-                <width>110</width>
-                <height>23</height>
-               </rect>
-              </property>
-              <property name="text">
-               <string>CRC_B</string>
-              </property>
-             </widget>
-            </widget>
-           </widget>
-           <widget class="QComboBox" name="comboBox_work_mode">
-            <property name="geometry">
-             <rect>
-              <x>120</x>
-              <y>770</y>
-              <width>86</width>
-              <height>26</height>
-             </rect>
-            </property>
-           </widget>
-           <widget class="QLabel" name="label_28">
-            <property name="geometry">
-             <rect>
-              <x>50</x>
-              <y>770</y>
-              <width>66</width>
-              <height>18</height>
-             </rect>
-            </property>
-            <property name="text">
-             <string>工作模式</string>
-            </property>
-           </widget>
           </widget>
           <widget class="QWidget" name="tab_2">
            <attribute name="title">
@@ -1100,9 +985,9 @@ QPushButton:pressed {
             <property name="geometry">
              <rect>
               <x>20</x>
-              <y>20</y>
+              <y>150</y>
               <width>451</width>
-              <height>331</height>
+              <height>351</height>
              </rect>
             </property>
             <property name="title">
@@ -1394,7 +1279,7 @@ QPushButton:pressed {
             <property name="geometry">
              <rect>
               <x>20</x>
-              <y>390</y>
+              <y>510</y>
               <width>461</width>
               <height>121</height>
              </rect>
@@ -1462,7 +1347,7 @@ QPushButton:pressed {
             <property name="geometry">
              <rect>
               <x>20</x>
-              <y>530</y>
+              <y>640</y>
               <width>541</width>
               <height>251</height>
              </rect>
@@ -1480,6 +1365,91 @@ QPushButton:pressed {
               </rect>
              </property>
             </widget>
+           </widget>
+           <widget class="QGroupBox" name="groupBox_5">
+            <property name="geometry">
+             <rect>
+              <x>20</x>
+              <y>40</y>
+              <width>441</width>
+              <height>111</height>
+             </rect>
+            </property>
+            <property name="title">
+             <string>iso模式</string>
+            </property>
+            <widget class="QPushButton" name="pushButton_iso_send">
+             <property name="geometry">
+              <rect>
+               <x>20</x>
+               <y>50</y>
+               <width>94</width>
+               <height>26</height>
+              </rect>
+             </property>
+             <property name="text">
+              <string>iso发送命令</string>
+             </property>
+            </widget>
+            <widget class="QPushButton" name="pushButton_iso_fullread">
+             <property name="geometry">
+              <rect>
+               <x>150</x>
+               <y>50</y>
+               <width>94</width>
+               <height>26</height>
+              </rect>
+             </property>
+             <property name="text">
+              <string>一键发送读卡</string>
+             </property>
+            </widget>
+           </widget>
+           <widget class="QLabel" name="label_29">
+            <property name="geometry">
+             <rect>
+              <x>30</x>
+              <y>10</y>
+              <width>66</width>
+              <height>18</height>
+             </rect>
+            </property>
+            <property name="text">
+             <string>模式切换</string>
+            </property>
+           </widget>
+           <widget class="QComboBox" name="comboBox_cmd_mode">
+            <property name="geometry">
+             <rect>
+              <x>100</x>
+              <y>10</y>
+              <width>86</width>
+              <height>26</height>
+             </rect>
+            </property>
+           </widget>
+           <widget class="QComboBox" name="comboBox_op_mode">
+            <property name="geometry">
+             <rect>
+              <x>320</x>
+              <y>20</y>
+              <width>86</width>
+              <height>26</height>
+             </rect>
+            </property>
+           </widget>
+           <widget class="QLabel" name="label_28">
+            <property name="geometry">
+             <rect>
+              <x>240</x>
+              <y>20</y>
+              <width>66</width>
+              <height>18</height>
+             </rect>
+            </property>
+            <property name="text">
+             <string>操作模式</string>
+            </property>
            </widget>
           </widget>
           <widget class="QWidget" name="tab_5">
@@ -2089,11 +2059,6 @@ QPushButton:pressed {
             </widget>
            </widget>
           </widget>
-          <widget class="QWidget" name="tab_3">
-           <attribute name="title">
-            <string>页</string>
-           </attribute>
-          </widget>
          </widget>
         </widget>
        </item>
@@ -2240,11 +2205,6 @@ QPushButton:pressed {
   <tabstop>tabWidget</tabstop>
   <tabstop>pushButton_com_open</tabstop>
   <tabstop>pushButton_con_close</tabstop>
-  <tabstop>radioButton_1bit</tabstop>
-  <tabstop>radioButton_onehalf_bit</tabstop>
-  <tabstop>radioButton_3bit</tabstop>
-  <tabstop>radioButton_crc_a</tabstop>
-  <tabstop>radioButton_crc_b</tabstop>
   <tabstop>pushButton_read_id</tabstop>
   <tabstop>pushButton_reset_id</tabstop>
   <tabstop>pushButton_read_number</tabstop>
